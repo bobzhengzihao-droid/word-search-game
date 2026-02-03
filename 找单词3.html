@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>单词搜寻 - Pair Work</title>
+  <style>
+    body {
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: linear-gradient(135deg, #a1c4fd, #c2e9fb);
+      margin: 0;
+      padding: 20px;
+      color: #333;
+    }
+    h1 {
+      text-align: center;
+      color: #1e3a8a;
+      margin-bottom: 10px;
+      font-size: 2.4em;
+    }
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 40px;
+      justify-content: center;
+    }
+    .grid-wrapper {
+      background: white;
+      padding: 20px;
+      border-radius: 16px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.15);
+    }
+    table.grid {
+      border-collapse: collapse;
+      user-select: none;
+    }
+    td {
+      width: 45px;
+      height: 45px;
+      text-align: center;
+      font-size: 1.5em;
+      font-weight: bold;
+      border: 1px solid #bfdbfe;
+      background: #eff6ff;
+      cursor: pointer;
+      transition: all 0.12s;
+    }
+    td:hover { 
+      background: #dbeafe; 
+      transform: scale(1.08);
+    }
+    .selected { 
+      background: #fef08a !important; 
+      transform: scale(1.1);
+    }
+    .found { 
+      background: linear-gradient(135deg, #86efac, #4ade80) !important;
+      color: #166534;
+      text-shadow: 0 1px 2px rgba(0,0,0,0.2);
+      transform: scale(1.05);
+    }
+    .word-list {
+      background: white;
+      padding: 20px;
+      border-radius: 16px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.15);
+      min-width: 280px;
+    }
+    .word-list h2 {
+      margin: 0 0 15px;
+      color: #1e40af;
+      text-align: center;
+    }
+    .word {
+      padding: 10px;
+      margin: 8px 0;
+      background: #f0f9ff;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.2s;
+      font-size: 1.2em;
+    }
+    .word:hover { background: #e0f2fe; transform: translateX(4px); }
+    .word.found {
+      text-decoration: line-through 3px #16a34a;
+      color: #166534;
+      background: #ecfdf5;
+    }
+    #message {
+      text-align: center;
+      font-size: 1.8em;
+      font-weight: bold;
+      margin: 30px 0;
+      color: #15803d;
+      min-height: 60px;
+    }
+    button {
+      padding: 12px 28px;
+      font-size: 1.1em;
+      margin: 0 10px;
+      border: none;
+      border-radius: 50px;
+      cursor: pointer;
+      background: #3b82f6;
+      color: white;
+      box-shadow: 0 4px 12px rgba(59,130,246,0.3);
+    }
+    button:hover { background: #2563eb; }
+    button.reset { background: #ef4444; box-shadow: 0 4px 12px rgba(239,68,68,0.3); }
+  </style>
+</head>
+<body>
+
+<h1>Find Words — Pair Work</h1>
+
+<div class="container">
+
+  <div class="grid-wrapper">
+    <table class="grid" id="grid"></table>
+  </div>
+
+  <div class="word-list">
+    <h2>要找的单词</h2>
+    <div id="wordList"></div>
+  </div>
+
+</div>
+
+<div id="message">拖拽鼠标连线找单词吧！（横/竖/斜都行）</div>
+
+<div style="text-align:center; margin:20px;">
+  <button onclick="resetGame()">重新开始</button>
+</div>
+
+<script>
+// ──────────────────────────────────────────────
+// 数据（已移除 handout）
+const words = [
+  "still", "sunlight", "move", "secret", "spot", "lie", "fawn", "safe", "leaf"
+];
+
+const gridData = [
+  "s t i l l a e r g".split(' '),
+  "u t s y u i o n a".split(' '),
+  "n l p s d f o f g".split(' '),
+  "l e o h j l k a l".split(' '),
+  "i a t s a f e w i".split(' '),
+  "g f k e a z x n e".split(' '),
+  "h s m o v e a x c".split(' '),
+  "t o s e c r e t d".split(' '),
+  "c v b s p o t n m".split(' ')
+];
+
+const ROWS = gridData.length;
+const COLS = gridData[0].length;
+
+// ──────────────────────────────────────────────
+// DOM & 状态
+const gridEl = document.getElementById("grid");
+const wordListEl = document.getElementById("wordList");
+const messageEl = document.getElementById("message");
+
+let isDragging = false;
+let startCell = null;
+let currentPath = [];
+let foundWords = new Set();
+let lastPlayedCell = null;
+
+// ──────────────────────────────────────────────
+// 音效
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+function playTick() {
+  // 轻快触碰音
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.frequency.value = 880;
+  osc.type = 'sine';
+  gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.08);
+}
+
+function playFoundSound() {
+  // 找到单词庆祝音
+  const notes = [523, 659, 784, 1047, 1319];
+  notes.forEach((f, i) => {
+    setTimeout(() => playTone(f, 0.12, 'triangle', 0.25), i * 90);
+  });
+}
+
+function playWrongSound() {
+  // 错误音效：低沉 + 下降
+  playTone(330, 0.2, 'square', 0.18);   // E4
+  setTimeout(() => playTone(294, 0.25, 'square', 0.15), 120); // D4
+  setTimeout(() => playTone(262, 0.3, 'square', 0.12), 220);  // C4
+}
+
+function playWinSound() {
+  // 胜利音效
+  const notes = [392, 494, 587, 784, 988, 1319];
+  notes.forEach((f, i) => {
+    setTimeout(() => playTone(f, 0.18, 'sawtooth', 0.3), i * 140);
+  });
+}
+
+function playTone(freq, dur, type = 'sine', vol = 0.25) {
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.frequency.value = freq;
+  osc.type = type;
+  gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+  osc.start();
+  osc.stop(audioCtx.currentTime + dur);
+}
+
+// ──────────────────────────────────────────────
+// 初始化网格
+function initGrid() {
+  gridEl.innerHTML = "";
+  for (let r = 0; r < ROWS; r++) {
+    const tr = document.createElement("tr");
+    for (let c = 0; c < COLS; c++) {
+      const td = document.createElement("td");
+      td.textContent = gridData[r][c].toUpperCase();
+      td.dataset.r = r;
+      td.dataset.c = c;
+
+      td.addEventListener("mousedown", startDrag);
+      td.addEventListener("mouseenter", continueDrag);
+      td.addEventListener("mouseup", endDrag);
+
+      td.addEventListener("touchstart", e => { e.preventDefault(); startDrag({target: td}); });
+      td.addEventListener("touchmove", e => {
+        e.preventDefault();
+        const touch = e.touches[0];
+        const el = document.elementFromPoint(touch.clientX, touch.clientY);
+        if (el && el.tagName === "TD") continueDrag({target: el});
+      });
+      td.addEventListener("touchend", endDrag);
+
+      tr.appendChild(td);
+    }
+    gridEl.appendChild(tr);
+  }
+}
+
+// ──────────────────────────────────────────────
+// 单词列表 + 朗读
+function initWords() {
+  wordListEl.innerHTML = "";
+  words.forEach(word => {
+    const div = document.createElement("div");
+    div.className = "word";
+    div.textContent = word;
+    div.dataset.word = word;
+    div.onclick = () => speak(word);
+    wordListEl.appendChild(div);
+  });
+}
+
+function speak(text) {
+  if ('speechSynthesis' in window) {
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'en-US';
+    utter.rate = 0.9;
+    speechSynthesis.speak(utter);
+  }
+}
+
+// ──────────────────────────────────────────────
+// 拖拽逻辑
+function startDrag(e) {
+  if (e.button !== 0 && e.type.indexOf("touch") === -1) return;
+  isDragging = true;
+  startCell = e.target;
+  currentPath = [startCell];
+  startCell.classList.add("selected");
+  playTick();
+  lastPlayedCell = startCell;
+}
+
+function continueDrag(e) {
+  if (!isDragging || !startCell) return;
+  const cell = e.target.closest("td");
+  if (!cell || !cell.dataset.r) return;
+
+  if (cell !== lastPlayedCell) {
+    playTick();
+    lastPlayedCell = cell;
+  }
+
+  const r = +cell.dataset.r;
+  const c = +cell.dataset.c;
+  const sr = +startCell.dataset.r;
+  const sc = +startCell.dataset.c;
+
+  const dr = r - sr;
+  const dc = c - sc;
+  if (dr === 0 && dc === 0) return;
+
+  const steps = Math.max(Math.abs(dr), Math.abs(dc));
+  if (steps < 1) return;
+
+  const stepR = dr / steps;
+  const stepC = dc / steps;
+
+  if (!Number.isInteger(stepR) && !Number.isInteger(stepC)) return;
+
+  document.querySelectorAll(".selected").forEach(el => {
+    if (!currentPath.includes(el)) el.classList.remove("selected");
+  });
+
+  currentPath = [startCell];
+  let valid = true;
+
+  for (let i = 1; i <= steps; i++) {
+    const nr = sr + Math.round(i * stepR);
+    const nc = sc + Math.round(i * stepC);
+    if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) { valid = false; break; }
+    const nextCell = gridEl.querySelector(`td[data-r="${nr}"][data-c="${nc}"]`);
+    if (!nextCell) { valid = false; break; }
+    currentPath.push(nextCell);
+    nextCell.classList.add("selected");
+  }
+
+  if (!valid) {
+    currentPath = [startCell];
+    startCell.classList.add("selected");
+  }
+}
+
+function endDrag() {
+  if (!isDragging) return;
+  isDragging = false;
+
+  if (currentPath.length < 3) {
+    clearSelection();
+    return;
+  }
+
+  const letters = currentPath.map(cell => cell.textContent.toLowerCase()).join("");
+  const revLetters = currentPath.map(cell => cell.textContent.toLowerCase()).reverse().join("");
+
+  let foundWord = null;
+  for (const w of words) {
+    if (letters === w || revLetters === w) {
+      foundWord = w;
+      break;
+    }
+  }
+
+  if (foundWord && !foundWords.has(foundWord)) {
+    foundWords.add(foundWord);
+    currentPath.forEach(cell => cell.classList.add("found"));
+    const wordEl = wordListEl.querySelector(`[data-word="${foundWord}"]`);
+    if (wordEl) wordEl.classList.add("found");
+
+    messageEl.textContent = `太棒了！找到 ${foundWord.toUpperCase()} 🎉`;
+    playFoundSound();
+
+    if (foundWords.size === words.length) {
+      setTimeout(() => {
+        messageEl.textContent = "全部找完啦！你是单词大师！🏆✨";
+        playWinSound();
+      }, 800);
+    }
+  } else {
+    // 长度够但不对 → 错误音效
+    if (currentPath.length >= 3) {
+      messageEl.textContent = "不对哦，再试试～";
+      playWrongSound();
+    } else {
+      messageEl.textContent = "再试试看～";
+    }
+    clearSelection();
+  }
+
+  currentPath = [];
+  startCell = null;
+  lastPlayedCell = null;
+}
+
+function clearSelection() {
+  document.querySelectorAll(".selected").forEach(el => el.classList.remove("selected"));
+}
+
+// ──────────────────────────────────────────────
+// 重置
+function resetGame() {
+  foundWords.clear();
+  initGrid();
+  initWords();
+  messageEl.textContent = "拖拽鼠标连线找单词吧！（横/竖/斜都行）";
+  document.querySelectorAll(".found").forEach(el => el.classList.remove("found"));
+}
+
+// 启动
+initGrid();
+initWords();
+</script>
+
+</body>
+</html>
